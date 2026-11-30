@@ -1,7 +1,8 @@
 /**
  * @file    drive.h
  * @brief   Differential drive: one speed PID per wheel, per-wheel odometry,
- *          and encoder-measured in-place turns.
+ *          a gyro heading hold on straights, and in-place turns ended and
+ *          measured by the gyro (imu.h), or by the encoders without it.
  *
  * Owns the encoders and motor duties while Pi control is running: nothing
  * else may call encoder_update() or motor_set_duty() in that mode.
@@ -34,6 +35,7 @@ typedef struct {
   float target_mps;        /* straight / reverse (TARGET_SPEED_MPS) */
   float turn_mps;          /* turning (TURN_SPEED_MPS) */
   float accel_mps2;        /* setpoint ramp (ACCEL_MPS2) */
+  float hold_kp;           /* heading hold gain (HEADING_HOLD_KP), 0 = off */
 } drive_tuning_t;
 
 extern drive_tuning_t g_drive_tuning;
@@ -62,8 +64,29 @@ bool drive_stop(void);
 bool drive_turn(float deg);
 
 /** True once per finished (or stop-aborted) turn; `deg_out` gets the angle
- *  the encoders measured, signed like the command. */
+ *  measured (gyro, or encoders without it), + = counter-clockwise. */
 bool drive_take_turn_done(float *deg_out);
+
+/** Details of the last finished turn, for the debug log. */
+typedef struct {
+  float    target_deg;     /* commanded */
+  float    reported_deg;   /* what drive_take_turn_done gave */
+  float    gyro_deg;       /* gyro's angle (meaningful if used_gyro) */
+  float    enc_deg;        /* encoders' angle */
+  bool     used_gyro;      /* the gyro ended and measured it */
+  bool     fell_back;      /* started on the gyro, finished on the encoders */
+  bool     slipped;        /* ended by the slip guard (TURN_SLIP_*) */
+  bool     wrong_way;      /* gyro turned against the wheels (IMU_YAW_SIGN?) */
+  bool     aborted;        /* ended by drive_stop() */
+  uint32_t duration_ms;
+} drive_turn_info_t;
+
+void drive_last_turn(drive_turn_info_t *out);
+
+/** While driving straight / backing up with the heading hold on: true, with
+ *  the heading error (deg, + = robot left of its start heading) and the
+ *  wheel-speed correction (m/s, + = right wheel faster). */
+bool drive_hold_info(float *err_deg, float *dv_mps);
 
 drive_state_t drive_state(void);
 const char   *drive_state_name(drive_state_t s);
